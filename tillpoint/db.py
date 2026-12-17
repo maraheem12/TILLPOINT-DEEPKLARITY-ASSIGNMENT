@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS products (
     sku TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     price_cents INTEGER NOT NULL,
-    stock INTEGER NOT NULL DEFAULT 0
+    stock INTEGER NOT NULL DEFAULT 0 CHECK (stock >= 0)
 );
 CREATE TABLE IF NOT EXISTS coupons (
     code TEXT PRIMARY KEY,
@@ -49,9 +49,10 @@ CREATE INDEX IF NOT EXISTS idx_orders_customer ON orders(customer, created_at);
 
 
 def connect(path=":memory:"):
-    conn = sqlite3.connect(path, isolation_level=None)
+    conn = sqlite3.connect(path, isolation_level=None, timeout=10.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA busy_timeout = 5000")
     conn.executescript(SCHEMA)
     return conn
 

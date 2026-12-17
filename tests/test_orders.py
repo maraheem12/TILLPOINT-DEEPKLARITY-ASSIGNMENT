@@ -1,3 +1,5 @@
+import os
+import tempfile
 import unittest
 from datetime import datetime, timezone
 
@@ -112,6 +114,33 @@ class OrderDeskTest(unittest.TestCase):
             reports.daily_sales(self.conn, "2025-03-10", utc_offset_minutes=-300),
             {"day": "2025-03-10", "revenue_cents": 1200, "orders": 1},
         )
+
+    def test_two_workers_cannot_oversell_stock(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = os.path.join(tmpdir, "shared.db")
+            conn1 = db.connect(db_path)
+            conn2 = db.connect(db_path)
+            try:
+                worker1 = App(conn1)
+                worker2 = App(conn2)
+                worker1.catalog.add_product("LIMITED", "Limited Item", 1000, stock=3)
+
+                # Worker 2 reads the product first (warming any per-process cache).
+                self.assertEqual(worker2.catalog.get_product("LIMITED").stock, 3)
+
+                # Worker 1 buys 2 units (1 remaining).
+                worker1.orders.create("ana", [("LIMITED", 2)])
+                self.assertEqual(worker1.catalog.get_product("LIMITED").stock, 1)
+
+                # Worker 2 tries to buy 2 units; must fail with OutOfStock and not go negative.
+                with self.assertRaises(OutOfStock) as ctx:
+                    worker2.orders.create("bob", [("LIMITED", 2)])
+                self.assertEqual(ctx.exception.available, 1)
+                self.assertEqual(worker1.catalog.get_product("LIMITED").stock, 1)
+                self.assertEqual(worker2.catalog.get_product("LIMITED").stock, 1)
+            finally:
+                conn1.close()
+                conn2.close()
 
 
 if __name__ == "__main__":

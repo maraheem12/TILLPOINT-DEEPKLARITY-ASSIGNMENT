@@ -1,4 +1,4 @@
-"""Product catalog with a per-process read cache."""
+"""Product catalog backed directly by SQLite."""
 from dataclasses import dataclass
 
 
@@ -23,24 +23,18 @@ class Product:
 class Catalog:
     def __init__(self, conn):
         self.conn = conn
-        self._cache = {}
 
     def add_product(self, sku, name, price_cents, stock=0):
         self.conn.execute(
             "INSERT INTO products (sku, name, price_cents, stock) VALUES (?, ?, ?, ?)",
             (sku, name, price_cents, stock),
         )
-        self._cache.pop(sku, None)
 
     def get_product(self, sku):
-        product = self._cache.get(sku)
-        if product is None:
-            row = self.conn.execute("SELECT * FROM products WHERE sku = ?", (sku,)).fetchone()
-            if row is None:
-                raise UnknownProduct(sku)
-            product = Product(row["sku"], row["name"], row["price_cents"], row["stock"])
-            self._cache[sku] = product
-        return product
+        row = self.conn.execute("SELECT * FROM products WHERE sku = ?", (sku,)).fetchone()
+        if row is None:
+            raise UnknownProduct(sku)
+        return Product(row["sku"], row["name"], row["price_cents"], row["stock"])
 
     def update_price(self, sku, price_cents):
         if price_cents < 0:
@@ -48,17 +42,21 @@ class Catalog:
         cur = self.conn.execute("UPDATE products SET price_cents = ? WHERE sku = ?", (price_cents, sku))
         if cur.rowcount == 0:
             raise UnknownProduct(sku)
-        self._cache.pop(sku, None)
 
     def reserve(self, sku, qty):
-        """Take qty units out of stock, or raise OutOfStock."""
-        product = self.get_product(sku)
-        if product.stock < qty:
+        """Atomically take qty units out of stock, or raise OutOfStock."""
+        if qty <= 0:
+            raise ValueError("quantity must be positive")
+        cur = self.conn.execute(
+            "UPDATE products SET stock = stock - ? WHERE sku = ? AND stock >= ?",
+            (qty, sku, qty),
+        )
+        if cur.rowcount == 0:
+            product = self.get_product(sku)
             raise OutOfStock(sku, qty, product.stock)
-        self.conn.execute("UPDATE products SET stock = stock - ? WHERE sku = ?", (qty, sku))
-        self._cache.pop(sku, None)
 
     def release(self, sku, qty):
         """Put qty units back into stock."""
-        self.conn.execute("UPDATE products SET stock = stock + ? WHERE sku = ?", (qty, sku))
-        self._cache.pop(sku, None)
+        cur = self.conn.execute("UPDATE products SET stock = stock + ? WHERE sku = ?", (qty, sku))
+        if cur.rowcount == 0:
+            raise UnknownProduct(sku)
