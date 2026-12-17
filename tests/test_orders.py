@@ -68,6 +68,15 @@ class OrderDeskTest(unittest.TestCase):
             {"day": "2025-03-10", "revenue_cents": 1200, "orders": 1},
         )
 
+    def test_cancel_pending_order_restocks(self):
+        order = self.app.orders.create("ana", [("TEE", 2)])
+        self.assertEqual(self.app.catalog.get_product("TEE").stock, 1)
+        self.app.orders.cancel(order["id"])
+        self.assertEqual(self.app.catalog.get_product("TEE").stock, 3)
+        # Cancelling an already-cancelled order is idempotent and does not double-restock.
+        self.app.orders.cancel(order["id"])
+        self.assertEqual(self.app.catalog.get_product("TEE").stock, 3)
+
 
 if __name__ == "__main__":
     unittest.main()
