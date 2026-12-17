@@ -56,6 +56,18 @@ class OrderDeskTest(unittest.TestCase):
         self.app.handle("PUT", "/products/MUG", {"price_cents": 1500})
         self.assertEqual(self.app.catalog.get_product("MUG").price_cents, 1500)
 
+    def test_webhook_retry_is_idempotent(self):
+        order = self.app.orders.create("ana", [("MUG", 1)])
+        day = datetime(2025, 3, 10, 12, 0, tzinfo=timezone.utc)
+        evt = {"id": "evt_retry_1", "type": "payment.succeeded", "order_id": order["id"], "amount_cents": 1200}
+        self.assertEqual(self.app.payments.handle_event(evt, now=day), "paid")
+        self.assertEqual(self.app.payments.handle_event(evt, now=day), "paid")
+        self.assertEqual(self.app.payments.paid_cents(order["id"]), 1200)
+        self.assertEqual(
+            reports.daily_sales(self.conn, "2025-03-10"),
+            {"day": "2025-03-10", "revenue_cents": 1200, "orders": 1},
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
