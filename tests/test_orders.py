@@ -84,6 +84,35 @@ class OrderDeskTest(unittest.TestCase):
         self.assertEqual(order["tax_cents"], 157)
         self.assertEqual(order["total_cents"], 2317)
 
+    def test_daily_sales_with_timezone_offset(self):
+        order1 = self.app.orders.create("ana", [("MUG", 1)])
+        # 02:00 UTC on 2025-03-10 is 07:30 IST (UTC+5:30) on 2025-03-10.
+        morning_ist = datetime(2025, 3, 10, 2, 0, tzinfo=timezone.utc)
+        self.app.payments.handle_event(
+            {"id": "evt_ist", "type": "payment.succeeded", "order_id": order1["id"], "amount_cents": 1200},
+            now=morning_ist,
+        )
+        self.assertEqual(
+            reports.daily_sales(self.conn, "2025-03-10", utc_offset_minutes=330),
+            {"day": "2025-03-10", "revenue_cents": 1200, "orders": 1},
+        )
+        self.assertEqual(
+            reports.daily_sales(self.conn, "2025-03-09", utc_offset_minutes=330),
+            {"day": "2025-03-09", "revenue_cents": 0, "orders": 0},
+        )
+
+        # 02:00 UTC on 2025-03-11 is 21:00 UTC-5 on 2025-03-10.
+        order2 = self.app.orders.create("bob", [("MUG", 1)])
+        evening_est = datetime(2025, 3, 11, 2, 0, tzinfo=timezone.utc)
+        self.app.payments.handle_event(
+            {"id": "evt_est", "type": "payment.succeeded", "order_id": order2["id"], "amount_cents": 1200},
+            now=evening_est,
+        )
+        self.assertEqual(
+            reports.daily_sales(self.conn, "2025-03-10", utc_offset_minutes=-300),
+            {"day": "2025-03-10", "revenue_cents": 1200, "orders": 1},
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
