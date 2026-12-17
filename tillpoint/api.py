@@ -38,7 +38,14 @@ class App:
                 self.catalog.update_price(m.group(1), body["price_cents"])
                 return 200, {"sku": m.group(1), "price_cents": body["price_cents"]}
             if method == "POST" and path == "/webhooks/payments":
-                return 200, {"status": self.payments.handle_event(body)}
+                status = self.payments.handle_event(body)
+                payload = {"status": status}
+                if body.get("type") == "payment.succeeded" and "order_id" in body:
+                    order = self.orders.get(body["order_id"])
+                    if order["overpaid_cents"] > 0:
+                        payload["overpaid_cents"] = order["overpaid_cents"]
+                        payload["warning"] = "duplicate payment: order is overpaid"
+                return 200, payload
             m = re.fullmatch(r"/reports/daily/(\d{4}-\d{2}-\d{2})", path)
             if method == "GET" and m:
                 return 200, reports.daily_sales(self.conn, m.group(1), int(body.get("utc_offset_minutes", 0)))

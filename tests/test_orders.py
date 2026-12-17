@@ -142,6 +142,27 @@ class OrderDeskTest(unittest.TestCase):
                 conn1.close()
                 conn2.close()
 
+    def test_duplicate_separate_payment_flags_overpaid(self):
+        order = self.app.orders.create("ana", [("MUG", 1)])
+        status1, payload1 = self.app.handle("POST", "/webhooks/payments", {
+            "id": "evt_pay_1", "type": "payment.succeeded", "order_id": order["id"], "amount_cents": 1200,
+        })
+        self.assertEqual((status1, payload1["status"]), (200, "paid"))
+        self.assertNotIn("warning", payload1)
+
+        # A second, distinct payment event (different event id) arrives for the same order.
+        status2, payload2 = self.app.handle("POST", "/webhooks/payments", {
+            "id": "evt_pay_2", "type": "payment.succeeded", "order_id": order["id"], "amount_cents": 1200,
+        })
+        self.assertEqual(status2, 200)
+        self.assertEqual(payload2["status"], "paid")
+        self.assertEqual(payload2["overpaid_cents"], 1200)
+        self.assertIn("warning", payload2)
+
+        fetched = self.app.orders.get(order["id"])
+        self.assertEqual(fetched["paid_cents"], 2400)
+        self.assertEqual(fetched["overpaid_cents"], 1200)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -81,6 +81,11 @@ class Orders:
         order = dict(row)
         order["items"] = [dict(r) for r in self.conn.execute(
             "SELECT sku, qty, unit_price_cents FROM order_items WHERE order_id = ? ORDER BY rowid", (order_id,))]
+        paid_row = self.conn.execute(
+            "SELECT COALESCE(SUM(amount_cents), 0) AS paid FROM payments WHERE order_id = ?", (order_id,)
+        ).fetchone()
+        order["paid_cents"] = paid_row["paid"]
+        order["overpaid_cents"] = max(0, order["paid_cents"] - order["total_cents"])
         return order
 
     def list_for(self, customer, page=1, per_page=20):
