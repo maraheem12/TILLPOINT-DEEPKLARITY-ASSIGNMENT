@@ -77,6 +77,13 @@ class OrderDeskTest(unittest.TestCase):
         self.app.orders.cancel(order["id"])
         self.assertEqual(self.app.catalog.get_product("TEE").stock, 3)
 
+    def test_tax_calculated_after_coupon_discount(self):
+        order = self.app.orders.create("ana", [("MUG", 2)], region="CA", coupon_code="TEN")
+        self.assertEqual(order["subtotal_cents"], 2400)
+        self.assertEqual(order["discount_cents"], 240)
+        self.assertEqual(order["tax_cents"], 157)
+        self.assertEqual(order["total_cents"], 2317)
+
 
 if __name__ == "__main__":
     unittest.main()
